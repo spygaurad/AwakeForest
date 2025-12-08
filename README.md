@@ -125,7 +125,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 The API will be available at:
 - API: http://localhost:8000
 - Interactive Docs: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
+<!-- - ReDoc: http://localhost:8000/redoc -->
 
 ## API Endpoints
 
