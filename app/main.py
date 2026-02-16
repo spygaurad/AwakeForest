@@ -46,6 +46,8 @@ async def lifespan(app: FastAPI):
 
         os.environ["AWS_HTTPS"] = "NO"
         os.environ["AWS_VIRTUAL_HOSTING"] = "FALSE"
+
+        # os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
         logger.info(f"✅ MinIO configured at {endpoint}")
     else:
         logger.info(f"✅ AWS S3 configured in {settings.AWS_REGION}")

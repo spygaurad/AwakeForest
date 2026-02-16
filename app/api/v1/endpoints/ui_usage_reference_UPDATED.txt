@@ -1,0 +1,612 @@
+# UPDATED UI USAGE REFERENCE - Using Backend Inference Endpoints
+
+This document shows how to integrate the frontend with the NEW backend inference endpoints.
+
+## Backend API Endpoints (Updated)
+
+### 1. Run Inference on Entire GeoTIFF
+**Endpoint**: `POST /api/v1/predictions/run-inference/{dataset_id}/{item_id}`
+
+**Use Case**: Process a full GeoTIFF image with sliding window patches
+**Request Body**:
+```typescript
+{
+  ml_model_id: string;      // UUID of ML model
+  project_id: string;        // UUID of project
+  tile_size: number;         // Default: 800
+  stride: number;            // Default: 400
+  conf_threshold: number;    // Default: 0.25
+  iou_threshold: number;     // Default: 0.7
+  expand_bbox: boolean;      // Default: true (for segmentation)
+}
+```
+
+**Response**:
+```typescript
+{
+  status: "completed";
+  job_id: string;
+}
+```
+
+### 2. Run Inference on Specific Patch
+**Endpoint**: `POST /api/v1/predictions/run-inference/{dataset_id}/{item_id}/{patch_x}/{patch_y}?ml_model_id={uuid}`
+
+**Use Case**: Preview inference on a specific 800x800 patch of a GeoTIFF
+**Query Parameters**:
+- `ml_model_id` (required)
+- `tile_size` (default: 800)
+- `conf_threshold` (default: 0.25)
+- `iou_threshold` (default: 0.7)
+- `expand_bbox` (default: true)
+- `save_to_db` (default: false)
+
+**Response** (Segmentation):
+```typescript
+{
+  model_type: "segmentation";
+  detections: Array<{
+    bbox_xyxy: [number, number, number, number];
+    bbox_xyxyn: [number, number, number, number];
+    class_name: string;
+    item_name: string;
+    confidence: number;
+    center_x: number;
+    center_y: number;
+    width: number;
+    height: number;
+  }>;
+  masks: Array<{
+    bbox: [number, number, number, number];
+    class_name: string;
+    item_name: string;
+    confidence: number;
+    rle: {
+      size: [number, number];
+      counts: number[];
+    };
+    mask_quality?: number;
+    stability_score?: number;
+    area?: number;
+  }>;
+  image_shape: [number, number];
+  processing_time_ms: number;
+  patch_coordinates: { x: number; y: number };
+  saved_to_db: boolean;
+}
+```
+
+### 3. Run Inference on Uploaded Image
+**Endpoint**: `POST /api/v1/predictions/run-inference/patch?ml_model_id={uuid}`
+
+**Use Case**: Quick inference on any uploaded image (not related to dataset)
+**Form Data**:
+- `file`: Image file (PNG, JPG, TIF)
+
+**Query Parameters**: Same as endpoint #2
+
+**Response**: Same format as endpoint #2
+
+---
+
+## TypeScript Integration
+
+### API Service Functions
+
+```typescript
+// services/inference.ts
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8011';
+
+export interface InferenceParams {
+  ml_model_id: string;
+  project_id: string;
+  tile_size?: number;
+  stride?: number;
+  conf_threshold?: number;
+  iou_threshold?: number;
+  expand_bbox?: boolean;
+}
+
+export interface PatchInferenceResponse {
+  model_type: 'detection' | 'segmentation';
+  detections: Detection[];
+  masks: MaskResult[];
+  image_shape?: [number, number];
+  processing_time_ms: number;
+  patch_coordinates?: { x: number; y: number };
+  saved_to_db?: boolean;
+}
+
+export interface Detection {
+  bbox_xyxy: [number, number, number, number];
+  bbox_xyxyn?: [number, number, number, number];
+  class_name: string;
+  item_name: string;
+  confidence: number;
+  center_x: number;
+  center_y: number;
+  width: number;
+  height: number;
+  class_id?: number;
+}
+
+export interface MaskResult {
+  bbox: [number, number, number, number];
+  class_name: string;
+  item_name: string;
+  confidence: number;
+  rle: {
+    size: [number, number];
+    counts: number[];
+  };
+  mask_quality?: number;
+  stability_score?: number;
+  area?: number;
+}
+
+/**
+ * Run inference on entire GeoTIFF (all patches with sliding window)
+ */
+export async function runInferenceOnGeoTIFF(
+  datasetId: string,
+  itemId: string,
+  params: InferenceParams
+): Promise<{ status: string; job_id: string }> {
+  const response = await fetch(
+    `${API_BASE}/api/v1/predictions/run-inference/${datasetId}/${itemId}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${getAuthToken()}`, // Your auth implementation
+      },
+      body: JSON.stringify(params),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Inference failed: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Run inference on a specific patch of a GeoTIFF
+ */
+export async function runInferenceOnPatch(
+  datasetId: string,
+  itemId: string,
+  patchX: number,
+  patchY: number,
+  mlModelId: string,
+  options?: {
+    tile_size?: number;
+    conf_threshold?: number;
+    iou_threshold?: number;
+    expand_bbox?: boolean;
+    save_to_db?: boolean;
+  }
+): Promise<PatchInferenceResponse> {
+  const params = new URLSearchParams({
+    ml_model_id: mlModelId,
+    ...(options?.tile_size && { tile_size: String(options.tile_size) }),
+    ...(options?.conf_threshold && { conf_threshold: String(options.conf_threshold) }),
+    ...(options?.iou_threshold && { iou_threshold: String(options.iou_threshold) }),
+    ...(options?.expand_bbox !== undefined && { expand_bbox: String(options.expand_bbox) }),
+    ...(options?.save_to_db !== undefined && { save_to_db: String(options.save_to_db) }),
+  });
+
+  const response = await fetch(
+    `${API_BASE}/api/v1/predictions/run-inference/${datasetId}/${itemId}/${patchX}/${patchY}?${params}`,
+    {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${getAuthToken()}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Patch inference failed: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Run inference on an uploaded image file
+ */
+export async function runInferenceOnUploadedImage(
+  file: File,
+  mlModelId: string,
+  options?: {
+    conf_threshold?: number;
+    iou_threshold?: number;
+    expand_bbox?: boolean;
+  }
+): Promise<PatchInferenceResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const params = new URLSearchParams({
+    ml_model_id: mlModelId,
+    ...(options?.conf_threshold && { conf_threshold: String(options.conf_threshold) }),
+    ...(options?.iou_threshold && { iou_threshold: String(options.iou_threshold) }),
+    ...(options?.expand_bbox !== undefined && { expand_bbox: String(options.expand_bbox) }),
+  });
+
+  const response = await fetch(
+    `${API_BASE}/api/v1/predictions/run-inference/patch?${params}`,
+    {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${getAuthToken()}`,
+      },
+      body: formData,
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Image inference failed: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+// Mock auth token getter - replace with your actual implementation
+function getAuthToken(): string {
+  return localStorage.getItem('auth_token') || '';
+}
+```
+
+---
+
+## Converting API Response to UIAnnotation
+
+```typescript
+// utils/predictionConverter.ts
+
+import type { UIAnnotation, UncompressedRLE } from '@/types';
+import type { Detection, MaskResult, PatchInferenceResponse } from '@/services/inference';
+
+/**
+ * Convert API inference response to UIAnnotation array
+ * for rendering in PatchView component
+ */
+export function convertInferenceToUIAnnotations(
+  response: PatchInferenceResponse,
+  options?: {
+    markAsUnsaved?: boolean; // Mark as model predictions (for approval workflow)
+  }
+): UIAnnotation[] {
+  const annotations: UIAnnotation[] = [];
+  const { detections, masks, model_type } = response;
+
+  for (let i = 0; i < detections.length; i++) {
+    const detection = detections[i];
+    const mask = model_type === 'segmentation' && i < masks.length ? masks[i] : null;
+
+    // For patch-level predictions, we don't have geographic coordinates
+    // So we create a simple bbox geometry using pixel coordinates
+    // You may need to convert these to geographic coords if needed
+
+    const annotation: UIAnnotation = {
+      id: `model-${Date.now()}-${i}`,
+
+      // Geometry: Use pixel bbox as a simple polygon
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [detection.bbox_xyxy[0], detection.bbox_xyxy[1]], // top-left
+          [detection.bbox_xyxy[2], detection.bbox_xyxy[1]], // top-right
+          [detection.bbox_xyxy[2], detection.bbox_xyxy[3]], // bottom-right
+          [detection.bbox_xyxy[0], detection.bbox_xyxy[3]], // bottom-left
+          [detection.bbox_xyxy[0], detection.bbox_xyxy[1]], // close
+        ]],
+      },
+
+      annotationType: 'bbox',
+      classLabel: detection.class_name,
+      displayLabel: `${detection.class_name} (${(detection.confidence * 100).toFixed(1)}%)`,
+
+      // Mark as unsaved (model prediction) for approval workflow
+      isSaved: options?.markAsUnsaved === false ? true : false,
+      isVisible: true,
+
+      // Detection data
+      pixelBbox: detection.bbox_xyxy,
+      confidence: detection.confidence,
+
+      // Segmentation data (if available)
+      segmentationRLE: mask ? {
+        size: mask.rle.size,
+        counts: mask.rle.counts,
+      } as UncompressedRLE : undefined,
+
+      properties: {
+        item_name: detection.item_name,
+        class_id: detection.class_id,
+        bbox_xyxyn: detection.bbox_xyxyn,
+        center_x: detection.center_x,
+        center_y: detection.center_y,
+        width: detection.width,
+        height: detection.height,
+        // Mask quality metrics
+        ...(mask && {
+          mask_quality: mask.mask_quality,
+          stability_score: mask.stability_score,
+          mask_area: mask.area,
+        }),
+      },
+    };
+
+    annotations.push(annotation);
+  }
+
+  return annotations;
+}
+```
+
+---
+
+## React Component Usage Example
+
+```typescript
+// components/PatchAnnotator.tsx
+
+'use client';
+
+import { useState, useRef } from 'react';
+import { Button } from '@/components/ui/button';
+import PatchView from '@/components/PatchView';
+import { runInferenceOnPatch } from '@/services/inference';
+import { convertInferenceToUIAnnotations } from '@/utils/predictionConverter';
+import type { UIAnnotation } from '@/types';
+
+interface PatchAnnotatorProps {
+  datasetId: string;
+  itemId: string;
+  tiffUrl: string;
+  bbox: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
+  mlModelId: string;
+}
+
+export default function PatchAnnotator({
+  datasetId,
+  itemId,
+  tiffUrl,
+  bbox,
+  mlModelId,
+}: PatchAnnotatorProps) {
+  const [annotations, setAnnotations] = useState<UIAnnotation[]>([]);
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  /**
+   * Run inference on current patch view
+   * Assumes patch is at (0, 0) - adjust based on your viewport logic
+   */
+  const handleRunInference = async () => {
+    setIsLoading(true);
+    try {
+      // Run inference on patch at coordinates (0, 0) with 800x800 size
+      const response = await runInferenceOnPatch(
+        datasetId,
+        itemId,
+        0,    // patch_x
+        0,    // patch_y
+        mlModelId,
+        {
+          tile_size: 800,
+          conf_threshold: 0.25,
+          iou_threshold: 0.7,
+          expand_bbox: true,
+          save_to_db: false, // Don't save - just preview
+        }
+      );
+
+      // Convert API response to UIAnnotations
+      const newAnnotations = convertInferenceToUIAnnotations(response, {
+        markAsUnsaved: true, // Mark as model predictions
+      });
+
+      // Add to existing annotations
+      setAnnotations((prev) => [...prev, ...newAnnotations]);
+
+      console.log(`✅ Inference complete: ${newAnnotations.length} detections`);
+    } catch (error) {
+      console.error('Inference error:', error);
+      alert('Failed to run inference. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /**
+   * Approve a model prediction (convert to human annotation)
+   */
+  const handleApprove = (annotationId: string) => {
+    setAnnotations((prev) =>
+      prev.map((ann) =>
+        ann.id === annotationId
+          ? { ...ann, isSaved: true } // Mark as approved/saved
+          : ann
+      )
+    );
+    setSelectedAnnotationId(null);
+  };
+
+  /**
+   * Delete an annotation
+   */
+  const handleDelete = (annotationId: string) => {
+    setAnnotations((prev) => prev.filter((ann) => ann.id !== annotationId));
+    setSelectedAnnotationId(null);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-2">
+        <Button
+          onClick={handleRunInference}
+          disabled={isLoading}
+        >
+          {isLoading ? 'Running Inference...' : 'Run AI Detection'}
+        </Button>
+
+        <div className="text-sm text-gray-600">
+          {annotations.length} annotations
+          ({annotations.filter((a) => !a.isSaved).length} pending approval)
+        </div>
+      </div>
+
+      <PatchView
+        tiffUrl={tiffUrl}
+        bbox={bbox}
+        canvasRef={canvasRef}
+        annotations={annotations}
+        selectedAnnotationId={selectedAnnotationId}
+        onAnnotationSelect={setSelectedAnnotationId}
+        onAnnotationDelete={handleDelete}
+        onAnnotationApprove={handleApprove}
+      />
+    </div>
+  );
+}
+```
+
+---
+
+## Key Changes from Old Implementation
+
+### ❌ OLD (Direct ML Service Calls)
+```typescript
+// Calling ML service directly from frontend
+const response = await fetch('http://localhost:8000/segment/upload', {
+  method: 'POST',
+  body: formData,
+});
+```
+
+### ✅ NEW (Backend Inference Endpoints)
+```typescript
+// Using backend API with authentication and database integration
+const response = await runInferenceOnPatch(
+  datasetId,
+  itemId,
+  patchX,
+  patchY,
+  mlModelId,
+  options
+);
+```
+
+### Benefits:
+1. **Authentication**: All requests go through backend auth
+2. **Database Integration**: Predictions can be saved to DB with `save_to_db=true`
+3. **Geographic Coordinates**: Backend handles coordinate transformations
+4. **Job Tracking**: Full GeoTIFF inference creates trackable jobs
+5. **Model Management**: ML models configured in backend, not hardcoded URLs
+6. **Unified API**: One consistent API for all inference operations
+
+---
+
+## Updated Types (types.ts)
+
+Keep the existing types from the original file, they're still valid:
+- `UncompressedRLE` - ✅ Matches backend response
+- `UIAnnotation` - ✅ Works with new conversion function
+- `AnnotationGeometry` - ✅ Compatible with backend GeoJSON
+
+---
+
+## Fetching Saved Predictions from Database
+
+```typescript
+// services/predictions.ts
+
+/**
+ * Fetch predictions for a dataset item from the database
+ */
+export async function getPredictions(
+  datasetItemId: string,
+  filters?: {
+    ml_model_id?: string;
+    class_label?: string;
+    min_confidence?: number;
+  }
+): Promise<Prediction[]> {
+  const params = new URLSearchParams({
+    dataset_item_id: datasetItemId,
+    ...(filters?.ml_model_id && { ml_model_id: filters.ml_model_id }),
+    ...(filters?.class_label && { class_label: filters.class_label }),
+    ...(filters?.min_confidence && { min_confidence: String(filters.min_confidence) }),
+  });
+
+  const response = await fetch(
+    `${API_BASE}/api/v1/predictions?${params}`,
+    {
+      headers: {
+        'Authorization': `Bearer ${getAuthToken()}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch predictions');
+  }
+
+  return response.json();
+}
+
+export interface Prediction {
+  id: string;
+  geometry: {
+    type: 'Point' | 'Polygon';
+    coordinates: number[] | number[][][];
+  };
+  prediction_type: 'point' | 'polygon';
+  class_label: string;
+  confidence_score: number;
+  properties: {
+    segmentation_rle?: UncompressedRLE;
+    pixel_bbox?: [number, number, number, number];
+    mask_quality?: number;
+    stability_score?: number;
+    mask_area?: number;
+    bbox_xyxy?: [number, number, number, number];
+    tile_x?: number;
+    tile_y?: number;
+    [key: string]: any;
+  };
+  ml_model_id: string;
+  dataset_id: string;
+  dataset_item_id: string;
+  job_id: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  created_at: string;
+}
+```
+
+---
+
+## Summary
+
+The updated backend provides three inference endpoints:
+
+1. **Full GeoTIFF Processing**: `/run-inference/{dataset_id}/{item_id}` - Process entire image with sliding window
+2. **Specific Patch**: `/run-inference/{dataset_id}/{item_id}/{patch_x}/{patch_y}` - Process one patch from GeoTIFF
+3. **Uploaded Image**: `/run-inference/patch` - Process any uploaded image
+
+All endpoints:
+- ✅ Support both detection and segmentation models
+- ✅ Return predictions with RLE masks (if segmentation)
+- ✅ Handle coordinate transformations automatically
+- ✅ Support optional database storage
+- ✅ Require authentication
+- ✅ Work with the existing PatchView component
+
+Replace direct ML service calls with these backend endpoints for a production-ready implementation!
