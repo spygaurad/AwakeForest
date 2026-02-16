@@ -1,4 +1,5 @@
 docs/*.md
+CLAUDE.md
 
 # Python
 __pycache__/
