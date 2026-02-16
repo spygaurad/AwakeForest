@@ -1,6 +1,17 @@
-# AwakeForest Backend
+# AwakeForest
 
-FastAPI backend for a geospatial image annotation tool with ML model predictions.
+**AwakeForest** is a modular, cloud-native platform designed for the high-precision analysis and annotation of large-scale forest imagery. By integrating advanced machine learning with professional geospatial tools, the platform enables researchers to transform massive orthomosaics into actionable environmental data.
+
+## Core Objectives
+
+### Scalable Forest Monitoring
+Facilitate the exploration of high-resolution forest datasets (COGs) without the need for time-consuming data preprocessing or local storage.
+
+### AI-Assisted Annotation
+Accelerate the labeling of complex biological features (such as individual tree crowns) using state-of-the-art models like **YOLO** and **Segment Anything (SAM/SAM2)**.
+
+### Unified Spatial Intelligence
+Maintain a consistent **“Source of Truth”** by storing annotations as absolute geographic coordinates, allowing data to be shared and compared across different sensors and timeframes.
 
 ## Features
 
