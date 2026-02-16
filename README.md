@@ -1,4 +1,4 @@
-# Annotation Tool Backend
+# AwakeForest Backend
 
 FastAPI backend for a geospatial image annotation tool with ML model predictions.
 
